@@ -1,0 +1,110 @@
+import cv2
+import face_recognition
+import numpy as np
+import os
+import pickle
+
+
+# Define the Class System for dependencies
+class Individual:
+    def __init__(self, name, dob, address, face_encoding):
+        self.name = name
+        self.dob = dob
+        self.address = address
+        self.face_encoding = face_encoding  # This ties the data directly to the face
+
+
+# 2. Database Management Functions
+DB_FILE = "database.pkl"
+
+
+def load_database():
+    """Loads saved individuals from a local file."""
+    if os.path.exists(DB_FILE):
+        with open(DB_FILE, 'rb') as f:
+            return pickle.load(f)
+    return []
+
+
+def save_database(db):
+    """Saves the list of individuals to a local file."""
+    with open(DB_FILE, 'wb') as f:
+        pickle.dump(db, f)
+
+
+# Initialize Database
+database = load_database()
+
+# Initialize Webcam
+video_capture = cv2.VideoCapture(0)
+print("System running... Press 'a' to ADD an unknown face. Press 'q' to QUIT.")
+
+while True:
+    ret, frame = video_capture.read()
+    if not ret:
+        break
+
+    rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+    face_locations = face_recognition.face_locations(rgb_frame)
+    face_encodings = face_recognition.face_encodings(rgb_frame, face_locations)
+
+    # Extract all face encodings currently saved in our database
+    known_encodings = [person.face_encoding for person in database]
+
+    current_name = "Unknown"
+    current_dob = ""
+    current_address = ""
+    last_detected_encoding = None
+
+    for (top, right, bottom, left), face_encoding in zip(face_locations, face_encodings):
+        last_detected_encoding = face_encoding  # Save in case we want to register them
+
+        if known_encodings:
+            matches = face_recognition.compare_faces(known_encodings, face_encoding)
+            face_distances = face_recognition.face_distance(known_encodings, face_encoding)
+            best_match_index = np.argmin(face_distances)
+
+            if matches[best_match_index]:
+                matched_person = database[best_match_index]
+                current_name = matched_person.name
+                current_dob = matched_person.dob
+                current_address = matched_person.address
+
+        # Draw box around the face
+        cv2.rectangle(frame, (left, top), (right, bottom), (0, 255, 0), 2)
+
+        # Display the custom dataset on the screen
+        y_offset = bottom + 20
+        cv2.putText(frame, f"Name: {current_name}", (left, y_offset), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        if current_name != "Unknown":
+            cv2.putText(frame, f"DOB: {current_dob}", (left, y_offset + 20), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                        (255, 255, 255), 1)
+            cv2.putText(frame, f"Addr: {current_address}", (left, y_offset + 40), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                        (255, 255, 255), 1)
+
+    cv2.imshow('Face Database System', frame)
+
+    key = cv2.waitKey(1) & 0xFF
+
+    # Trigger Profile Creation: Press 'a' key
+    if key == ord('a'):
+        if last_detected_encoding is not None and current_name == "Unknown":
+            # Pause video window briefly to take input via PyCharm Terminal
+            print("\n--- Register New Individual ---")
+            new_name = input("Enter Name: ")
+            new_dob = input("Enter DOB (DD/MM/YYYY): ")
+            new_address = input("Enter Address: ")
+
+            # Instantiate our class
+            new_person = Individual(new_name, new_dob, new_address, last_detected_encoding)
+            database.append(new_person)
+            save_database(database)
+            print(f"Successfully saved {new_name} to database!\n")
+        else:
+            print("Cannot add: No face detected or person is already known.")
+
+    elif key == ord('q'):
+        break
+
+video_capture.release()
+cv2.destroyAllWindows()
